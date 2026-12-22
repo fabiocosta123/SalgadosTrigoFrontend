@@ -13,13 +13,9 @@ const nextConfig: NextConfig = {
     },
   },
   async rewrites() {
-  const api = process.env.API_URL;
-  if (!api) {
-    return [];
-  }
-
-  return [{ source: "/api/:path*", destination: `${api}/api/:path*` }];
-},
+    const api = process.env.API_URL ?? "http://localhost:5278";
+    return [{ source: "/api/:path*", destination: `${api}/api/:path*` }];
+  },
 };
 
 export default nextConfig;

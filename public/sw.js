@@ -1,4 +1,4 @@
-const shellCache = "salgados-trigo-shell-v1";
+const shellCache = "salgados-trigo-shell-v2";
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -10,7 +10,11 @@ self.addEventListener("install", (event) => {
 });
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys().then((keys) =>
+      Promise.all(keys.filter((key) => key !== shellCache).map((key) => caches.delete(key))),
+    ).then(() => self.clients.claim()),
+  );
 });
 
 self.addEventListener("fetch", (event) => {
@@ -34,26 +38,28 @@ self.addEventListener("fetch", (event) => {
           }
           return response;
         })
-        .catch(() => caches.match("/")),
+        .catch(() => caches.open(shellCache).then((cache) => cache.match("/"))),
     );
     return;
   }
 
   if (url.pathname.startsWith("/_next/static/") || url.pathname.startsWith("/salgadostrigo-logo/")) {
     event.respondWith(
-      caches.match(request).then((cached) => {
-        if (cached) {
-          return cached;
-        }
-
-        return fetch(request).then((response) => {
-          if (response.ok) {
-            const copy = response.clone();
-            caches.open(shellCache).then((cache) => cache.put(request, copy));
+      caches.open(shellCache).then((cache) =>
+        cache.match(request).then((cached) => {
+          if (cached) {
+            return cached;
           }
-          return response;
-        });
-      }),
+
+          return fetch(request).then((response) => {
+            if (response.ok) {
+              const copy = response.clone();
+              cache.put(request, copy);
+            }
+            return response;
+          });
+        }),
+      ),
     );
   }
 });
