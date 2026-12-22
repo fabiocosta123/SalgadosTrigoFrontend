@@ -1,7 +1,10 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Bell, Check, ChevronRight, ClipboardList, Home as HomeIcon, Package, Plus, RefreshCw, Users } from "lucide-react";
+import { today } from "@/lib/format";
+import { useSession } from "@/lib/session";
 
 type FinishedStock = {
   productId: number;
@@ -15,6 +18,13 @@ type FinishedStock = {
 type Tab = "inicio" | "pedidos" | "estoque" | "clientes";
 
 type CustomerChip = { id: number; name: string; segment: string };
+
+type SellerOrder = {
+  id: number;
+  status: string;
+  paymentMethod: string;
+  totalAmount: number;
+};
 
 type BeforeInstallPromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -31,6 +41,8 @@ function amount(value: number) {
 }
 
 export function SellerApp() {
+  const { session, logout } = useSession();
+  const router = useRouter();
   const [tab, setTab] = useState<Tab>("inicio");
   const [stock, setStock] = useState<FinishedStock[] | null>(null);
   const [stockMessage, setStockMessage] = useState(waitingMessage);
@@ -38,6 +50,9 @@ export function SellerApp() {
   const [installEvent, setInstallEvent] = useState<BeforeInstallPromptEvent | null>(null);
   const [quantities, setQuantities] = useState<Record<number, number>>({});
   const [customer, setCustomer] = useState<CustomerChip | null>(null);
+  const [customers, setCustomers] = useState<CustomerChip[]>([]);
+  const [orders, setOrders] = useState<SellerOrder[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState("dinheiro");
   const [orderMessage, setOrderMessage] = useState("");
 
   async function loadStock() {
@@ -56,8 +71,32 @@ export function SellerApp() {
     }
   }
 
+  async function loadOrders() {
+    try {
+      const response = await fetch(`/api/orders/mine?date=${today()}`, { credentials: "include", cache: "no-store" });
+      if (response.ok) {
+        setOrders((await response.json()) as SellerOrder[]);
+      }
+    } catch {
+      setOrders([]);
+    }
+  }
+
+  async function loadCustomers() {
+    try {
+      const response = await fetch("/api/customers", { credentials: "include", cache: "no-store" });
+      if (response.ok) {
+        setCustomers((await response.json()) as CustomerChip[]);
+      }
+    } catch {
+      setCustomers([]);
+    }
+  }
+
   useEffect(() => {
     void loadStock();
+    void loadOrders();
+    void loadCustomers();
     const onPrompt = (event: Event) => {
       event.preventDefault();
       setInstallEvent(event as BeforeInstallPromptEvent);
@@ -101,7 +140,7 @@ export function SellerApp() {
         cache: "no-store",
         body: JSON.stringify({
           customerId: customer.id,
-          paymentMethod: "dinheiro",
+          paymentMethod,
           status: "rascunho",
           discountAmount: 0,
           items,
@@ -111,8 +150,15 @@ export function SellerApp() {
         setOrderMessage("Não foi possível registrar o pedido.");
         return;
       }
+      const created = (await response.json()) as { id: number };
+      const confirmed = await fetch(`/api/orders/${created.id}/confirm`, {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
       setQuantities({});
-      setOrderMessage("Pedido gravado como rascunho.");
+      await loadOrders();
+      setOrderMessage(confirmed.ok ? "Pedido confirmado." : "Pedido gravado como rascunho.");
     } catch {
       setOrderMessage("Não foi possível registrar o pedido.");
     }
@@ -123,10 +169,16 @@ export function SellerApp() {
       <div className="flex flex-1 flex-col gap-4 px-4 pb-28 pt-6">
         {tab === "inicio" ? (
           <Home
+            name={session?.name ?? "Vendedor"}
             readyLabel={stock ? `${amount(ready)} salgados prontos` : waitingMessage}
+            orders={orders}
             onOrder={() => setTab("pedidos")}
             onStock={() => setTab("estoque")}
             onClients={() => setTab("clientes")}
+            onLogout={() => {
+              logout();
+              router.replace("/login");
+            }}
           />
         ) : null}
         {tab === "estoque" ? (
@@ -144,10 +196,14 @@ export function SellerApp() {
             message={stockMessage}
             quantities={quantities}
             customer={customer}
+            customers={customers}
+            paymentMethod={paymentMethod}
             orderMessage={orderMessage}
             onQuantity={(productId, quantity) =>
               setQuantities((current) => ({ ...current, [productId]: quantity }))
             }
+            onCustomer={setCustomer}
+            onPayment={setPaymentMethod}
             onProspect={() => setTab("clientes")}
             onReview={() => void submitOrder()}
           />
@@ -170,15 +226,21 @@ export function SellerApp() {
 }
 
 function Home({
+  name,
   readyLabel,
+  orders,
   onOrder,
   onStock,
   onClients,
+  onLogout,
 }: {
+  name: string;
   readyLabel: string;
+  orders: SellerOrder[];
   onOrder: () => void;
   onStock: () => void;
   onClients: () => void;
+  onLogout: () => void;
 }) {
   const [hello, setHello] = useState("Olá");
 
@@ -196,10 +258,10 @@ function Home({
           <img src="/salgadostrigo-logo/icon-192x192.png" alt="" className="size-11 rounded-2xl" />
           <div>
             <p className="font-semibold">Salgados Trigo</p>
-            <p className="text-sm text-muted-foreground">{hello}</p>
+            <p className="text-sm text-muted-foreground">{hello}, {name}</p>
           </div>
         </div>
-        <button type="button" className="flex size-11 items-center justify-center rounded-2xl border border-border bg-card" aria-label="Avisos">
+        <button type="button" onClick={onLogout} className="flex size-11 items-center justify-center rounded-2xl border border-border bg-card" aria-label="Sair">
           <Bell className="size-5 text-brand-brown-700" />
         </button>
       </header>
@@ -227,7 +289,15 @@ function Home({
       </div>
       <section className="rounded-2xl border border-border bg-card p-4">
         <h2 className="font-semibold">Meus pedidos de hoje</h2>
-        <p className="mt-3 text-sm text-muted-foreground">Os pedidos do dia aparecem depois da consulta da venda.</p>
+        {orders.length === 0 ? <p className="mt-3 text-sm text-muted-foreground">Nenhum pedido seu neste dia.</p> : null}
+        <ul className="mt-3 flex flex-col gap-2">
+          {orders.map((order) => (
+            <li key={order.id} className="flex justify-between text-sm">
+              <span>Pedido {order.id} · {order.status}</span>
+              <span>{money(order.totalAmount)}</span>
+            </li>
+          ))}
+        </ul>
       </section>
     </>
   );
@@ -301,8 +371,12 @@ function OrderScreen({
   message,
   quantities,
   customer,
+  customers,
+  paymentMethod,
   orderMessage,
   onQuantity,
+  onCustomer,
+  onPayment,
   onProspect,
   onReview,
 }: {
@@ -310,8 +384,12 @@ function OrderScreen({
   message: string;
   quantities: Record<number, number>;
   customer: CustomerChip | null;
+  customers: CustomerChip[];
+  paymentMethod: string;
   orderMessage: string;
   onQuantity: (productId: number, quantity: number) => void;
+  onCustomer: (customer: CustomerChip) => void;
+  onPayment: (method: string) => void;
   onProspect: () => void;
   onReview: () => void;
 }) {
@@ -334,6 +412,28 @@ function OrderScreen({
         </span>
         <span className="text-sm font-medium text-primary">Trocar</span>
       </button>
+      {customers.length > 0 ? (
+        <select
+          className="h-12 rounded-[10px] border border-input bg-card px-3"
+          value={customer?.id ?? ""}
+          onChange={(event) => {
+            const selected = customers.find((item) => item.id === Number(event.target.value));
+            if (selected) onCustomer(selected);
+          }}
+        >
+          <option value="">Escolher cliente cadastrado</option>
+          {customers.map((item) => (
+            <option key={item.id} value={item.id}>{item.name}</option>
+          ))}
+        </select>
+      ) : null}
+      <select className="h-12 rounded-[10px] border border-input bg-card px-3" value={paymentMethod} onChange={(event) => onPayment(event.target.value)}>
+        <option value="dinheiro">Dinheiro</option>
+        <option value="pix">Pix</option>
+        <option value="boleto">Boleto</option>
+        <option value="prazo">Prazo</option>
+        <option value="cartao">Cartão</option>
+      </select>
       {stock ? (
         <ul className="flex flex-col gap-3">
           {stock.map((item) => {
