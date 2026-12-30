@@ -176,8 +176,7 @@ export function SellerApp() {
             onStock={() => setTab("estoque")}
             onClients={() => setTab("clientes")}
             onLogout={() => {
-              logout();
-              router.replace("/login");
+              void logout().then(() => router.replace("/login"));
             }}
           />
         ) : null}

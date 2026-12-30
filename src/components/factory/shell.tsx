@@ -71,8 +71,7 @@ export function FactoryShell({ children }: { children: ReactNode }) {
         <button
           type="button"
           onClick={() => {
-            logout();
-            router.replace("/login");
+            void logout().then(() => router.replace("/login"));
           }}
           className="mt-4 rounded-[10px] px-3 py-2 text-left text-sm hover:bg-white/5"
         >
@@ -89,8 +88,7 @@ export function FactoryShell({ children }: { children: ReactNode }) {
             type="button"
             className="text-sm text-primary md:hidden"
             onClick={() => {
-              logout();
-              router.replace("/login");
+              void logout().then(() => router.replace("/login"));
             }}
           >
             Sair

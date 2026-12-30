@@ -16,7 +16,7 @@ type SessionContextValue = {
   session: Session | null;
   ready: boolean;
   login: (email: string, password: string) => Promise<Session>;
-  logout: () => void;
+  logout: () => Promise<void>;
 };
 
 const storageKey = "salgados-trigo-session";
@@ -50,7 +50,12 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         setSession(next);
         return next;
       },
-      logout() {
+      async logout() {
+        try {
+          await apiSend("/api/logout", "POST");
+        } catch {
+          // A sessão local encerra mesmo se a API não responder.
+        }
         sessionStorage.removeItem(storageKey);
         setSession(null);
       },
